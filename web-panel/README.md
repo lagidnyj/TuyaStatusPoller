@@ -1,21 +1,80 @@
-# Сайт — Огляд — design reference
+# Вебпанель TuyaStatusPoller
 
-This is a design mockup created in a visual design tool, exported as a
-standalone page. Treat it as a REFERENCE MOCKUP, not production code:
-the markup and inline styles carry the design's precise values — colors,
-font sizes, spacing, radii, shadows, layout — which an implementation
-should replicate faithfully in its own components and styling system
-rather than copy wholesale.
+Панель відображає один агрегований JSON-знімок із Micro-IoT-Cloud. Знімок
+містить масив `devices`; кожен елемент має поле `device` та стан Tuya-пристрою.
+Огляд зберігає фіксований HTML-макет: схему потоків і картки СЕС, АКБ та мереж.
+У налаштуваннях кожен шлях метрики призначається конкретному слоту макета;
+заголовки, підписи й розташування блоків не генеруються з телеметрії.
 
-## Contents
+## Розгортання
 
-- `index.html` — the artboard (a Design Component: an `<x-dc>`
-  template + a small logic class). The values to replicate live in its
-  inline `style="…"` attributes and the `<helmet><style>` block.
-- `support.js`, `vendor/react*.js` — the runtime that renders the
-  component in a browser; not part of the design.
+1. Розмістіть вміст `web-panel/` на HTTPS-хостингу з PHP, Apache та розширенням
+   cURL. Apache має дозволяти потрібні директиви `.htaccess` (`AllowOverride
+   AuthConfig Indexes Options`).
+2. Створіть файл паролів **поза web root** командою
+   `htpasswd -c /absolute/private/path/.htpasswd paneladmin`. Команда запитає
+   пароль і збереже його хеш. `-c` використовуйте лише під час першого
+   створення файла: для додавання користувача до наявного файла приберіть цей
+   прапорець. Замініть у `.htaccess` значення
+   `AuthUserFile /absolute/path/outside/web-root/.htpasswd` на фактичний
+   абсолютний шлях до цього файла. За відсутності shell-доступу скористайтеся
+   Apache Directory Privacy у панелі хостингу.
+3. Скопіюйте `read_config.example.json` у `read_config.json`. Вкажіть HTTPS URL
+   `backend/read.php` та користувацький `read_token`, створений у
+   Micro-IoT-Cloud. Не додавайте `read_config.json` до Git.
+4. Переконайтеся, що PHP може записувати файли в каталог `web-panel/`.
+   `panel_settings.json` буде створений під час першого збереження; `.htaccess`
+   забороняє пряме читання як цього файла, так і `read_config.json`.
+5. Відкрийте панель через HTTPS. Apache запросить логін і пароль для сторінок,
+   проксі та API налаштувань. API налаштувань також перевіряє, що Apache
+   підтвердив користувача (`REMOTE_USER`); одного довільного заголовка Basic
+   Auth недостатньо.
+6. На сторінці налаштувань введіть Cloud device ID, який використовується в
+   `cloud_secrets.h`. Токен читання у браузер не вводиться.
+7. Перевірте дані. Після першого успішного запиту панель покаже імена
+   пристроїв і наявні поля DPS. Для кожної метрики вкажіть точне значення
+   поля `device`, шлях, наприклад `status.dps.voltage_volts`, одиницю та слот
+   фіксованого макета, куди підставити значення. Збережіть налаштування.
 
-## Viewing
+Налаштування панелі (`cloudDeviceId`, інтервал і мапінг) зберігаються у
+`panel_settings.json` на сервері, тому спільні для браузерів. Файл створюється
+через захищений `settings-api.php` з атомарною заміною; прямий HTTP-доступ
+заборонено. Він виключений з Git. Резервне копіювання цього файла виконуйте
+разом з іншою конфігурацією сайту.
 
-Serve the folder (e.g. `python3 -m http.server`) and open `Main.dc.html`;
-some browsers block the scripts over file://.
+Токен читання зберігається окремо лише у серверному `read_config.json`.
+`read_proxy.php` — без змін узятий із
+   [прикладу Micro-IoT-Cloud](https://github.com/lagidnyj/Micro-IoT-Cloud/blob/main/examples/user_panel_sample/read_proxy.php);
+   він передає токен тільки сервер-сервером. API хмари передає токен у query
+   string, тож використовуйте HTTPS і врахуйте можливе потрапляння URL у
+   серверні access-логи.
+
+Інтервал оновлення за замовчуванням — 30 секунд. Не використовуйте Basic Auth
+через звичайний HTTP; пароль захисту директорії має передаватися лише через
+HTTPS.
+
+## Формат знімка
+
+Прошивка надсилає один об'єкт на цикл опитування:
+
+```json
+{
+  "devices": [
+    {
+      "device": "atorch_cw24",
+      "ip": "192.168.1.101",
+      "status": {
+        "dps": {
+          "voltage_volts": 230.1,
+          "current_amps": 1.25
+        }
+      }
+    }
+  ]
+}
+```
+
+Мапінг пристрою звіряється з точним значенням його поля `device`. Шляхи
+показників відносні до цього об'єкта пристрою. Кожен слот макета може мати
+лише одне джерело; для нерозпізнаного або не налаштованого слота показується
+`—`. Додаткові метрики телеметрії не додають нових блоків на сторінку.

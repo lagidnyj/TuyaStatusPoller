@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tuya — Налаштування</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;display=swap" rel="stylesheet">
+<link rel="stylesheet" href="./styles.css">
+<script defer src="./panel.js"></script>
+</head>
+<body data-page="settings">
+<div class="shell">
+<nav class="side" aria-label="Основна навігація">
+<a class="nav-link" href="./index.html">
+<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="3" width="7" height="7"></rect><rect x="14" y="3" width="7" height="7"></rect><rect x="3" y="14" width="7" height="7"></rect><rect x="14" y="14" width="7" height="7"></rect></svg><span>Огляд</span>
+</a>
+<a class="nav-link active" href="./settings.html" aria-current="page">
+<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 6h10M20 6h0M4 12h4M14 12h6M4 18h10M20 18h0"></path><circle cx="16" cy="6" r="2"></circle><circle cx="10" cy="12" r="2"></circle><circle cx="16" cy="18" r="2"></circle></svg><span>Налаштування</span>
+</a>
+</nav>
+<main class="main">
+<header class="top">
+<div>
+<p class="eyebrow">Конфігурація панелі</p>
+<h1>Налаштування</h1>
+<p class="muted">Cloud device ID і відповідність полів телеметрії</p>
+</div>
+<a class="button secondary" href="./index.html">До огляду</a>
+</header>
+<form class="settings-form" id="settings-form">
+<section class="card">
+<h2>Підключення</h2>
+<div class="form-grid">
+<label class="field">
+<span>Cloud device ID</span>
+<input id="cloud-device-id" name="cloudDeviceId" autocomplete="off" placeholder="Наприклад, tuya_poller">
+<small>Це ID хмарного контейнера з cloud_secrets.h. API read token задається лише на сервері у read_config.json. Налаштування зберігаються на сервері.</small>
+</label>
+<label class="field">
+<span>Інтервал оновлення, секунд</span>
+<input id="refresh-seconds" name="refreshSeconds" type="number" min="5" max="3600" step="1">
+<small>Має бути від 5 до 3600 секунд.</small>
+</label>
+</div>
+<div class="form-actions">
+<button class="button secondary" id="discover-button" type="button">Перевірити дані</button>
+<span class="form-message" id="discovery-message" role="status"></span>
+</div>
+<div class="discovery" id="discovery-results" aria-live="polite"></div>
+</section>
+<section class="card">
+<div class="section-heading">
+<div>
+<h2>Пристрої та показники</h2>
+<p class="muted">Для метрик задай поле <code>device</code>, JSON-шлях та слот фіксованого макета. Заголовки блоків не змінюються.</p>
+</div>
+<button class="button secondary" id="add-device" type="button">Додати пристрій</button>
+</div>
+<div class="mapping-list" id="mapping-list"></div>
+</section>
+<div class="form-actions form-footer">
+<button class="button primary" type="submit">Зберегти налаштування</button>
+<span class="form-message" id="save-message" role="status"></span>
+</div>
+</form>
+</main>
+</div>
+</body>
+</html>

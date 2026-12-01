@@ -50,15 +50,25 @@ the overvoltage threshold becomes `420`). Unknown DPS IDs are preserved
 unchanged. A malformed or unsupported status payload produces
 `"error":"status_format_failed"`.
 
-The same complete JSON object printed to Serial is posted to
+Each device's status or error is printed as a JSON line to Serial. After
+polling all enabled devices, the poller sends one snapshot to
 `backend/api.php?device=<cloud-device-id>` with the device-specific token in
-the `Authorization: Bearer` header. The current test configuration disables
-TLS certificate verification; use it only temporarily on a trusted network.
-Configure certificate validation before using a real token in production.
-An unsuccessful cloud POST produces a separate
-`"error":"cloud_upload_failed"` JSON line with the HTTP status code and API
-response body (or a local diagnostic if the cloud settings are missing or
-the request could not be started).
+the `Authorization: Bearer` header. The snapshot contains all local Tuya
+devices in a `devices` array, for example:
+
+```json
+{"devices":[{"device":"atorch_cw24","ip":"192.168.1.101","status":{"dps":{"voltage_volts":230.1}}}]}
+```
+
+The Cloud device ID and token identify this single snapshot record; the
+individual Tuya device names remain in each array entry. A failed cloud POST
+produces a separate `"error":"cloud_upload_failed"` JSON line with the HTTP
+status code and API response body (or a local diagnostic if the cloud settings
+are missing or the request could not be started).
+
+The current test configuration disables TLS certificate verification; use it
+only temporarily on a trusted network. Configure certificate validation
+before using a real token in production.
 
 При помилці запиту друкується JSON-рядок з `error`. Опитування пристроїв
 виконується послідовно.

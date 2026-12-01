@@ -21,6 +21,9 @@ bool requestStatus(const TuyaDeviceConfig& config, String& json) {
 }  // namespace
 
 void pollAllDevices() {
+  String deviceRecords;
+  bool firstRecord = true;
+
   for (size_t i = 0; i < kTuyaDeviceCount; ++i) {
     const TuyaDeviceConfig& config = kTuyaDevices[i];
     if (!config.enabled) {
@@ -38,14 +41,20 @@ void pollAllDevices() {
         succeeded = requestStatus<TUYA_V35>(config, json);
         break;
       default:
-        emitStatusError(config);
+        appendStatusError(deviceRecords, firstRecord, config,
+                          "status_request_failed");
         continue;
     }
 
     if (succeeded && json.length() > 0) {
-      emitStatusJson(config, json);
+      appendStatusJson(deviceRecords, firstRecord, config, json);
     } else {
-      emitStatusError(config);
+      appendStatusError(deviceRecords, firstRecord, config,
+                        "status_request_failed");
     }
+  }
+
+  if (!firstRecord) {
+    uploadDeviceSnapshot(deviceRecords);
   }
 }

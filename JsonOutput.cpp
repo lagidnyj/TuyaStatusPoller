@@ -60,51 +60,66 @@ String makeDevicePayload(const TuyaDeviceConfig& device,
   return payload;
 }
 
-void emitDeviceError(const TuyaDeviceConfig& device, const char* error) {
+String makeDeviceErrorPayload(const TuyaDeviceConfig& device,
+                              const char* error) {
   const String ip = device.ip.toString();
-  String escapedName;
-  String escapedIp;
-  appendJsonString(escapedName, device.name);
-  appendJsonString(escapedIp, ip.c_str());
+  String payload = "{\"device\":";
+  appendJsonString(payload, device.name);
+  payload += ",\"ip\":";
+  appendJsonString(payload, ip.c_str());
+  payload += ",\"error\":";
+  appendJsonString(payload, error);
+  payload += "}";
+  return payload;
+}
 
-  Serial.print("{\"device\":");
-  Serial.print(escapedName);
-  Serial.print(",\"ip\":");
-  Serial.print(escapedIp);
-  Serial.print(",\"error\":\"");
-  Serial.print(error);
-  Serial.println("\"}");
+void appendRecord(String& deviceRecords, bool& firstRecord,
+                  const String& payload) {
+  if (!firstRecord) {
+    deviceRecords += ",";
+  }
+  deviceRecords += payload;
+  firstRecord = false;
 }
 
 }  // namespace
 
-void emitStatusJson(const TuyaDeviceConfig& device, const String& statusJson) {
+void appendStatusJson(String& deviceRecords, bool& firstRecord,
+                      const TuyaDeviceConfig& device,
+                      const String& statusJson) {
   String formattedStatus;
   if (!formatTuyaStatus(statusJson, device.formatter, formattedStatus)) {
-    emitDeviceError(device, "status_format_failed");
+    appendStatusError(deviceRecords, firstRecord, device,
+                      "status_format_failed");
     return;
   }
 
   const String payload = makeDevicePayload(device, formattedStatus);
   Serial.println(payload);
+  appendRecord(deviceRecords, firstRecord, payload);
+}
+
+void appendStatusError(String& deviceRecords, bool& firstRecord,
+                       const TuyaDeviceConfig& device, const char* error) {
+  const String payload = makeDeviceErrorPayload(device, error);
+  Serial.println(payload);
+  appendRecord(deviceRecords, firstRecord, payload);
+}
+
+void uploadDeviceSnapshot(const String& deviceRecords) {
+  String payload = "{\"devices\":[";
+  payload += deviceRecords;
+  payload += "]}";
 
   String responseBody;
   const int statusCode = uploadCloudPayload(payload, responseBody);
   if (statusCode != 200) {
-    Serial.print("{\"device\":");
-    String escapedName;
     String escapedResponse;
-    appendJsonString(escapedName, device.name);
     appendJsonString(escapedResponse, responseBody.c_str());
-    Serial.print(escapedName);
-    Serial.print(",\"error\":\"cloud_upload_failed\",\"http_code\":");
+    Serial.print("{\"error\":\"cloud_upload_failed\",\"http_code\":");
     Serial.print(statusCode);
     Serial.print(",\"response\":");
     Serial.print(escapedResponse);
     Serial.println('}');
   }
-}
-
-void emitStatusError(const TuyaDeviceConfig& device) {
-  emitDeviceError(device, "status_request_failed");
 }

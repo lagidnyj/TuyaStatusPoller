@@ -1,2 +1,4 @@
 /secrets.h
 /cloud_secrets.h
+/web-panel/read_config.json
+/web-panel/panel_settings.json

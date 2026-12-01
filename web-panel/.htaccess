@@ -1,0 +1,15 @@
+Options -Indexes
+DirectoryIndex index.html
+
+AuthType Basic
+AuthName "TuyaStatusPoller"
+AuthUserFile /absolute/path/outside/web-root/.htpasswd
+Require valid-user
+
+<FilesMatch "^(read_config|panel_settings)\.json$">
+    Require all denied
+</FilesMatch>
+
+<FilesMatch "^\.">
+    Require all denied
+</FilesMatch>
