@@ -23,7 +23,7 @@ function isListArray(array $value): bool
     return true;
 }
 
-function validateSettings($settings): ?string
+function validateSettings($settings, bool $requireDeviceIp = false): ?string
 {
     $targets = [
         'flow-pv-1', 'flow-ev-single', 'flow-ev-three', 'flow-pv-2',
@@ -51,7 +51,7 @@ function validateSettings($settings): ?string
         return 'Invalid panel settings.';
     }
 
-    $deviceNames = [];
+    $deviceIdentities = [];
     $assignedTargets = [];
     foreach ($settings['mappings'] as $mapping) {
         if (!is_array($mapping)
@@ -60,6 +60,12 @@ function validateSettings($settings): ?string
             || trim($mapping['deviceName']) === ''
             || strlen($mapping['deviceName']) > 128
             || preg_match('/[\x00-\x1f]/', $mapping['deviceName'])
+            || ($requireDeviceIp && !isset($mapping['deviceIp']))
+            || (array_key_exists('deviceIp', $mapping)
+                && (!is_string($mapping['deviceIp'])
+                    || strlen($mapping['deviceIp']) > 45
+                    || $mapping['deviceIp'] === ''
+                    || filter_var($mapping['deviceIp'], FILTER_VALIDATE_IP) === false))
             || !is_array($mapping['metrics'])
             || !isListArray($mapping['metrics'])
             || count($mapping['metrics']) > 100
@@ -67,10 +73,14 @@ function validateSettings($settings): ?string
             return 'Invalid device mapping.';
         }
 
-        if (in_array($mapping['deviceName'], $deviceNames, true)) {
-            return 'Duplicate device mapping.';
+        $deviceIp = $mapping['deviceIp'] ?? '';
+        $deviceIdentity = json_encode([$mapping['deviceName'], $deviceIp], JSON_UNESCAPED_UNICODE);
+        if ($deviceIdentity === false
+            || ($deviceIp !== '' && isset($deviceIdentities[$deviceIdentity]))
+        ) {
+            return 'Duplicate device and IP mapping.';
         }
-        $deviceNames[] = $mapping['deviceName'];
+        $deviceIdentities[$deviceIdentity] = true;
 
         foreach ($mapping['metrics'] as $metric) {
             if (!is_array($metric)
@@ -184,7 +194,7 @@ if (json_last_error() !== JSON_ERROR_NONE || !is_object($decodedObject)) {
 }
 
 $settings = json_decode($requestBody, true);
-$validationError = validateSettings($settings);
+$validationError = validateSettings($settings, true);
 if ($validationError !== null) {
     respond(400, ['error' => $validationError]);
 }

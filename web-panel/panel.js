@@ -33,6 +33,7 @@
     refreshSeconds: 30,
     mappings: [],
   };
+  let discoveredDevices = [];
 
   function isObject(value) {
     return value !== null && typeof value === "object" && !Array.isArray(value);
@@ -49,6 +50,7 @@
       !config.mappings.every((mapping) =>
         isObject(mapping) &&
         typeof mapping.deviceName === "string" &&
+        (mapping.deviceIp === undefined || typeof mapping.deviceIp === "string") &&
         Array.isArray(mapping.metrics) &&
         mapping.metrics.every((metric) =>
           isObject(metric) &&
@@ -216,7 +218,12 @@
 
     let deviceErrors = 0;
     for (const record of records) {
-      const mapping = mappings.find((item) => item.deviceName === record.device);
+      const mappingsForName = mappings.filter((item) => item.deviceName === record.device);
+      const mapping = mappingsForName.find((item) =>
+        item.deviceIp && item.deviceIp === record.ip,
+      ) || (mappingsForName.length === 1 && !mappingsForName[0].deviceIp
+        ? mappingsForName[0]
+        : null);
       if (!mapping) {
         continue;
       }
@@ -316,26 +323,128 @@
   }
 
   function collectMappings() {
-    return [...document.querySelectorAll(".mapping-card")].map((card) => ({
-      deviceName: card.querySelector(".mapping-device-name").value.trim(),
-      metrics: [...card.querySelectorAll(".metric-edit-row")].map((row) => ({
-        label: row.querySelector(".metric-label").value.trim(),
-        path: row.querySelector(".metric-path").value.trim(),
-        unit: row.querySelector(".metric-unit").value.trim(),
-        target: row.querySelector(".metric-target").value,
-      })),
-    }));
+    return [...document.querySelectorAll(".mapping-card")].map((card) => {
+      let selectedDevice = [];
+      try {
+        selectedDevice = JSON.parse(card.querySelector(".mapping-device-name").value);
+      } catch {
+        selectedDevice = [];
+      }
+      return {
+        deviceName: typeof selectedDevice[0] === "string" ? selectedDevice[0] : "",
+        deviceIp: typeof selectedDevice[1] === "string" ? selectedDevice[1] : "",
+        metrics: [...card.querySelectorAll(".metric-edit-row")].map((row) => ({
+          label: row.querySelector(".metric-label").value.trim(),
+          path: row.querySelector(".metric-path").value.trim(),
+          unit: row.querySelector(".metric-unit").value.trim(),
+          target: row.querySelector(".metric-target").value,
+        })),
+      };
+    });
+  }
+
+  function deviceIdentity(name, ip) {
+    return JSON.stringify([name, ip || ""]);
+  }
+
+  function findDiscoveredDevice(mapping) {
+    if (mapping.deviceIp) {
+      return discoveredDevices.find((record) =>
+        record.device === mapping.deviceName && record.ip === mapping.deviceIp,
+      );
+    }
+    const sameName = discoveredDevices.filter((record) => record.device === mapping.deviceName);
+    return sameName.length === 1 ? sameName[0] : undefined;
+  }
+
+  function addSelectField(parent, labelText, className) {
+    const field = document.createElement("label");
+    field.className = "field";
+    const label = document.createElement("span");
+    label.textContent = labelText;
+    const select = document.createElement("select");
+    select.className = className;
+    field.append(label, select);
+    parent.append(field);
+    return select;
+  }
+
+  function populateDeviceSelect(select, mapping) {
+    const placeholder = document.createElement("option");
+    placeholder.value = "";
+    placeholder.textContent = discoveredDevices.length
+      ? "Оберіть пристрій (ім’я та IP)"
+      : "Спершу натисніть «Перевірити дані»";
+    select.append(placeholder);
+
+    for (const record of discoveredDevices) {
+      if (typeof record.device !== "string" || typeof record.ip !== "string") {
+        continue;
+      }
+      const option = document.createElement("option");
+      option.value = deviceIdentity(record.device, record.ip);
+      option.textContent = `${record.device} — ${record.ip}${record.error ? " (помилка опитування)" : ""}`;
+      select.append(option);
+    }
+
+    const discoveredMatch = findDiscoveredDevice(mapping);
+    if (discoveredMatch) {
+      select.value = deviceIdentity(discoveredMatch.device, discoveredMatch.ip);
+    } else if (mapping.deviceName) {
+      const value = deviceIdentity(mapping.deviceName, mapping.deviceIp || "");
+      const option = [...select.options].find((item) => item.value === value);
+      if (option) {
+        select.value = value;
+      } else {
+        const savedOption = document.createElement("option");
+        savedOption.value = value;
+        savedOption.textContent = `${mapping.deviceName}${mapping.deviceIp ? ` — ${mapping.deviceIp}` : " — виберіть IP" } (збережено)`;
+        savedOption.selected = true;
+        select.append(savedOption);
+      }
+    }
+  }
+
+  function populateMetricSelect(select, device, selectedPath) {
+    const placeholder = document.createElement("option");
+    placeholder.value = "";
+    placeholder.textContent = device ? "Оберіть поле DPS" : "Спершу оберіть пристрій";
+    select.append(placeholder);
+
+    const dps = isObject(device?.status?.dps) ? device.status.dps : {};
+    for (const key of Object.keys(dps)) {
+      if (!/^[A-Za-z0-9_-]+$/.test(key)) {
+        continue;
+      }
+      const path = `status.dps.${key}`;
+      const option = document.createElement("option");
+      option.value = path;
+      option.textContent = key;
+      select.append(option);
+    }
+
+    if (selectedPath && ![...select.options].some((option) => option.value === selectedPath)) {
+      const savedOption = document.createElement("option");
+      savedOption.value = selectedPath;
+      savedOption.textContent = `${selectedPath.split(".").at(-1)} (немає у свіжих даних)`;
+      select.append(savedOption);
+    }
+    select.value = selectedPath || "";
   }
 
   function renderMappings(mappings) {
     const list = document.getElementById("mapping-list");
     list.replaceChildren();
+    const assignedTargets = new Set(
+      mappings.flatMap((mapping) => mapping.metrics.map((metric) => metric.target).filter(Boolean)),
+    );
     mappings.forEach((mapping, deviceIndex) => {
       const card = document.createElement("section");
       card.className = "mapping-card";
       const header = document.createElement("div");
       header.className = "mapping-header";
-      header.append(createField("JSON-поле device", mapping.deviceName, "mapping-device-name", "ім’я з TuyaStatusPoller"));
+      const deviceSelect = addSelectField(header, "Пристрій — ім’я та IP", "mapping-device-name");
+      populateDeviceSelect(deviceSelect, mapping);
       const removeDevice = document.createElement("button");
       removeDevice.type = "button";
       removeDevice.className = "button danger";
@@ -347,14 +456,14 @@
 
       const metricEditor = document.createElement("div");
       metricEditor.className = "metric-editor";
+      const selectedDevice = findDiscoveredDevice(mapping);
       mapping.metrics.forEach((metric, metricIndex) => {
         const row = document.createElement("div");
         row.className = "metric-edit-row";
-        row.append(
-          createField("Підпис", metric.label, "metric-label", "Напруга"),
-          createField("Шлях від об’єкта пристрою", metric.path, "metric-path", "status.dps.voltage_volts"),
-          createField("Одиниця", metric.unit, "metric-unit", "V"),
-        );
+        row.append(createField("Підпис у макеті", metric.label, "metric-label", "Напруга"));
+        const metricSelect = addSelectField(row, "Поле DPS", "metric-path");
+        populateMetricSelect(metricSelect, selectedDevice, metric.path);
+        row.append(createField("Одиниця", metric.unit, "metric-unit", "V"));
         const targetField = document.createElement("label");
         targetField.className = "field";
         const targetLabel = document.createElement("span");
@@ -369,11 +478,12 @@
           const option = document.createElement("option");
           option.value = target;
           option.textContent = title;
+          option.disabled = assignedTargets.has(target) && target !== metric.target;
           targetSelect.append(option);
         }
         targetSelect.value = metric.target || "";
         targetField.append(targetLabel, targetSelect);
-        row.insertBefore(targetField, row.lastElementChild);
+        row.append(targetField);
         const removeMetric = document.createElement("button");
         removeMetric.type = "button";
         removeMetric.className = "button danger";
@@ -401,16 +511,17 @@
   }
 
   function validateMappings(mappings) {
-    const seenDeviceNames = new Set();
+    const seenDevices = new Set();
     const seenTargets = new Set();
     for (const mapping of mappings) {
-      if (!mapping.deviceName) {
-        return "Заповніть JSON-поле device для кожного пристрою.";
+      if (!mapping.deviceName || !mapping.deviceIp) {
+        return "Оберіть пристрій зі списку, щоб зберегти його ім’я та IP.";
       }
-      if (seenDeviceNames.has(mapping.deviceName)) {
-        return `Пристрій «${mapping.deviceName}» додано більше одного разу.`;
+      const identity = deviceIdentity(mapping.deviceName, mapping.deviceIp);
+      if (seenDevices.has(identity)) {
+        return `Пристрій «${mapping.deviceName} — ${mapping.deviceIp}» додано більше одного разу.`;
       }
-      seenDeviceNames.add(mapping.deviceName);
+      seenDevices.add(identity);
       for (const metric of mapping.metrics) {
         if (!metric.label || !metric.path || metric.path.split(".").some((part) => !part)) {
           return `Для пристрою «${mapping.deviceName}» заповніть підпис і коректний шлях кожного показника.`;
@@ -430,45 +541,45 @@
   function renderDiscovery(data) {
     const results = document.getElementById("discovery-results");
     results.replaceChildren();
+    discoveredDevices = data.devices.filter(isObject);
     if (data.devices.length === 0) {
       const empty = document.createElement("p");
       empty.className = "muted";
       empty.textContent = "Хмара повернула порожній список пристроїв.";
       results.append(empty);
+      renderMappings(collectMappings());
       return;
     }
-    for (const record of data.devices) {
+    for (const record of discoveredDevices) {
       if (!isObject(record)) {
         continue;
       }
       const item = document.createElement("div");
       item.className = "discovery-card";
       const title = document.createElement("strong");
-      title.textContent = record.device || "Пристрій без поля device";
+      title.textContent = `${record.device || "Без імені"} — ${record.ip || "IP невідомий"}`;
       item.append(title);
-      const fields = document.createElement("div");
-      fields.className = "field-chip-list";
       if (isObject(record.status) && isObject(record.status.dps)) {
-        for (const key of Object.keys(record.status.dps)) {
-          const chip = document.createElement("span");
-          chip.className = "field-chip";
-          chip.textContent = `status.dps.${key}`;
-          fields.append(chip);
-        }
+        const summary = document.createElement("span");
+        summary.className = "discovery-summary";
+        const count = Object.keys(record.status.dps).length;
+        summary.textContent = `${count} полів DPS доступні у списку метрик`;
+        item.append(summary);
       } else if (typeof record.error === "string") {
         const error = document.createElement("span");
         error.className = "device-error";
         error.textContent = `Помилка опитування: ${record.error}`;
-        fields.append(error);
+        item.append(error);
       } else {
         const empty = document.createElement("span");
         empty.className = "muted";
         empty.textContent = "Поля status.dps відсутні.";
-        fields.append(empty);
+        item.append(empty);
       }
-      item.append(fields);
       results.append(item);
     }
+    const mappings = collectMappings();
+    renderMappings(mappings);
   }
 
   async function setupSettings() {
@@ -489,7 +600,7 @@
 
     document.getElementById("add-device").addEventListener("click", () => {
       const mappings = collectMappings();
-      mappings.push({ deviceName: "", metrics: [] });
+      mappings.push({ deviceName: "", deviceIp: "", metrics: [] });
       renderMappings(mappings);
     });
 
@@ -508,6 +619,19 @@
         mappings[deviceIndex].metrics.splice(Number(button.dataset.metricIndex), 1);
       }
       renderMappings(mappings);
+    });
+
+    document.getElementById("mapping-list").addEventListener("change", (event) => {
+      if (event.target.matches(".mapping-device-name")) {
+        renderMappings(collectMappings());
+      } else if (event.target.matches(".metric-target")) {
+        renderMappings(collectMappings());
+      } else if (event.target.matches(".metric-path")) {
+        const labelInput = event.target.closest(".metric-edit-row").querySelector(".metric-label");
+        if (!labelInput.value.trim()) {
+          labelInput.value = event.target.value.split(".").at(-1) || "";
+        }
+      }
     });
 
     form.addEventListener("submit", async (event) => {
@@ -545,8 +669,11 @@
       showMessage(discoveryMessage, "Перевіряю підключення…");
       try {
         const { data } = await fetchSnapshot(cloudDeviceId);
+        if (!data.devices.every(isObject)) {
+          throw new Error("Масив devices містить елементи неправильного формату.");
+        }
         renderDiscovery(data);
-        showMessage(discoveryMessage, "Дані отримано. Шляхи полів показані нижче.", "success");
+        showMessage(discoveryMessage, `Знайдено пристроїв: ${data.devices.length}. Обирайте пристрій та його DPS зі списків нижче.`, "success");
       } catch (error) {
         showMessage(discoveryMessage, `Не вдалося отримати дані: ${error.message}`, "error");
       }
